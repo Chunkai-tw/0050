@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>7年期真兩倍槓桿比較模擬器（信貸買0050 vs. 自有資金買正2）</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --secondary: #f97316;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
+    body { background: var(--bg); color: var(--text); margin: 0; padding: 24px 16px; }
+    .container { max-width: 960px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.04); }
+    h1 { font-size: 1.35rem; margin: 0 0 6px; }
+    .subtitle { font-size: 0.9rem; color: var(--muted); margin: 0 0 20px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .stat-card { background: #f1f5f9; border-radius: 12px; padding: 14px 16px; }
+    .stat-label { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    .stat-value { font-size: 1.25rem; font-weight: 700; color: var(--text); }
+    .stat-value.blue { color: var(--primary); }
+    .stat-value.orange { color: var(--secondary); }
+    .chart-box { position: relative; height: 340px; width: 100%; margin-bottom: 24px; }
+    .sliders-title { font-size: 0.95rem; font-weight: 600; margin-bottom: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .sliders-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 24px; }
+    .control { display: flex; flex-direction: column; gap: 6px; }
+    .control-header { display: flex; justify-content: space-between; font-size: 0.88rem; }
+    .control-val { font-weight: 700; color: var(--primary); }
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    .footer-note { margin-top: 20px; font-size: 0.78rem; color: var(--muted); line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>7年期真兩倍槓桿比較（納入正2內扣與波動耗損）</h1>
+    <p class="subtitle">方案A已扣除「未還本金＋累計已付利息」；方案B為自有資金買0050正2並扣除「內扣費用與波動耗損」</p>
+
+    <div class="summary-grid">
+      <div class="stat-card">
+        <div class="stat-label">每月應繳月付金</div>
+        <div class="stat-value" id="statMonthly">$0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">貸款期間總信貸利息</div>
+        <div class="stat-value" id="statTotalInterest">$0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">方案A 期末淨資產</div>
+        <div class="stat-value blue" id="statPlanA">$0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">方案B 期末淨資產</div>
+        <div class="stat-value orange" id="statPlanB">$0</div>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <canvas id="simChart"></canvas>
+    </div>
+
+    <div class="sliders-title">調整利率、報酬與耗損假設</div>
+    <div class="sliders-grid">
+      <div class="control">
+        <div class="control-header"><span>自有起始本金</span><span class="control-val" id="valSelfCapital">$1,000,000</span></div>
+        <input type="range" id="selfCapital" min="200000" max="5000000" step="100000" value="1000000" />
+      </div>
+      <div class="control">
+        <div class="control-header"><span>方案A信貸金額</span><span class="control-val" id="valLoanAmount">$1,000,000</span></div>
+        <input type="range" id="loanAmount" min="0" max="3000000" step="100000" value="1000000" />
+      </div>
+      <div class="control">
+        <div class="control-header"><span>信貸年利率 (%)</span><span class="control-val" id="valLoanRate">2.6%</span></div>
+        <input type="range" id="loanRate" min="1.5" max="6" step="0.1" value="2.6" />
+      </div>
+      <div class="control">
+        <div class="control-header"><span>0050 假設年化報酬 (%)</span><span class="control-val" id="valBaseReturn">8.5%</span></div>
+        <input type="range" id="baseReturn" min="-5" max="22" step="0.5" value="8.5" />
+      </div>
+      <div class="control">
+        <div class="control-header"><span>正2 內扣與波動耗損 (%)</span><span class="control-val" id="valDragRate">1.0%</span></div>
+        <input type="range" id="dragRate" min="0" max="6" step="0.5" value="1.0" />
+      </div>
+      <div class="control">
+        <div class="control-header"><span>投資／還款期間（年）</span><span class="control-val" id="valYears">7 年</span></div>
+        <input type="range" id="years" min="1" max="10" step="1" value="7" />
+      </div>
+    </div>
+
+    <p class="footer-note">
+      *方案A淨資產 = 總投入0050複利市值 - 剩餘貸款本金 - 截至第t年累計已付信貸利息（本息平均攤還法精算）。<br/>
+      *方案B年化報酬以「(0050報酬 × 2) - 內扣與波動耗損」計算（預設1.0%涵蓋內扣費與一般震盪損耗）。
+    </p>
+  </div>
+
+  <script>
+    const fmtCurrency = (num) => '$' + Math.round(num).toLocaleString('en-US');
+    const ctx = document.getElementById('simChart').getContext('2d');
+
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: '方案A：100萬＋信貸買0050（扣除利息後淨值）',
+            data: [],
+            borderColor: '#2563eb',
+            backgroundColor: 'rgba(37, 99, 235, 0.1)',
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.25
+          },
+          {
+            label: '方案B：僅100萬買0050正2（扣除內扣與耗損）',
+            data: [],
+            borderColor: '#f97316',
+            backgroundColor: 'transparent',
+            borderWidth: 2.5,
+            fill: false,
+            tension: 0.25
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: (context) => `${context.dataset.label}: ${fmtCurrency(context.parsed.y)}`
+            }
+          }
+        },
+        scales: {
+          y: {
+            ticks: {
+              callback: (val) => '$' + (val / 10000).toFixed(0) + '萬'
+            }
+          }
+        }
+      }
+    });
+
+    function updateSimulation() {
+      const selfCapital = Number(document.getElementById('selfCapital').value);
+      const loanAmount = Number(document.getElementById('loanAmount').value);
+      const loanRate = Number(document.getElementById('loanRate').value);
+      const baseReturn = Number(document.getElementById('baseReturn').value);
+      const dragRate = Number(document.getElementById('dragRate').value);
+      const years = Number(document.getElementById('years').value);
+
+      document.getElementById('valSelfCapital').textContent = fmtCurrency(selfCapital);
+      document.getElementById('valLoanAmount').textContent = fmtCurrency(loanAmount);
+      document.getElementById('valLoanRate').textContent = loanRate.toFixed(1) + '%';
+      document.getElementById('valBaseReturn').textContent = baseReturn.toFixed(1) + '%';
+      document.getElementById('valDragRate').textContent = dragRate.toFixed(1) + '%';
+      document.getElementById('valYears').textContent = years + ' 年';
+
+      const totalMonths = years * 12;
+      const monthlyRate = loanRate / 100 / 12;
+      const monthlyPayment = loanRate > 0
+        ? loanAmount * monthlyRate * Math.pow(1 + monthlyRate, totalMonths) / (Math.pow(1 + monthlyRate, totalMonths) - 1)
+        : loanAmount / totalMonths;
+      const totalInterest = Math.max(0, monthlyPayment * totalMonths - loanAmount);
+
+      const labels = [];
+      const dataA = [];
+      const dataB = [];
+
+      for (let t = 0; t <= years; t++) {
+        labels.push(`第 ${t} 年`);
+        const monthsPaid = Math.min(t, years) * 12;
+        let remainingPrincipal = 0;
+        let cumulativeInterest = 0;
+
+        if (loanRate > 0 && loanAmount > 0) {
+          remainingPrincipal = loanAmount * ((Math.pow(1 + monthlyRate, totalMonths) - Math.pow(1 + monthlyRate, monthsPaid)) / (Math.pow(1 + monthlyRate, totalMonths) - 1));
+          const principalPaid = loanAmount - remainingPrincipal;
+          cumulativeInterest = monthlyPayment * monthsPaid - principalPaid;
+        } else {
+          remainingPrincipal = Math.max(0, loanAmount * (1 - Math.min(t, years) / years));
+        }
+
+        const grossA = (selfCapital + loanAmount) * Math.pow(1 + baseReturn / 100, t);
+        const netA = grossA - remainingPrincipal - cumulativeInterest;
+        const netB = selfCapital * Math.pow(1 + (baseReturn * 2 - dragRate) / 100, t);
+
+        dataA.push(Math.round(netA));
+        dataB.push(Math.round(netB));
+      }
+
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = dataA;
+      chart.data.datasets[1].data = dataB;
+      chart.update();
+
+      document.getElementById('statMonthly').textContent = fmtCurrency(monthlyPayment);
+      document.getElementById('statTotalInterest').textContent = fmtCurrency(totalInterest);
+      document.getElementById('statPlanA').textContent = fmtCurrency(dataA[dataA.length - 1]);
+      document.getElementById('statPlanB').textContent = fmtCurrency(dataB[dataB.length - 1]);
+    }
+
+    document.querySelectorAll('input[type="range"]').forEach(el => {
+      el.addEventListener('input', updateSimulation);
+    });
+
+    updateSimulation();
+  </script>
+</body>
+</html>
